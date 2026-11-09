@@ -8,7 +8,7 @@ from cemc_product_kit.times import parse_time_options
 app = typer.Typer()
 
 
-data_type = "grapes_gfs_gmf/grib2/orig"
+data_type = "cma_gfs_gmf/grib2/orig"
 
 
 @app.command()
@@ -101,20 +101,28 @@ def dask_v1(
 def dask_v2(
         start_time: Optional[str] = None,
         forecast_time: Optional[str] = None,
-        output_file_path: Optional[Path] = typer.Option(None),
-        engine: str = typer.Option("local"),
-        batch_size: int = typer.Option(32),
+        input_file_path: Optional[Path] = None,
+        longitude: str = typer.Option(...),
+        latitude: str = typer.Option(...),
+        output_file_path: Path = typer.Option(...),
+        engine: str = "local",
+        batch_size: int = typer.Option(32, min=1),
+        n_workers: Optional[int] = None,
 ):
+    from reki.data_finder import find_local_file
     from cemc_product_kit.systems.cma_gfs.grib2_ne.task_dask_v2 import make_grib2_ne_by_dask_v2
 
-    start_time, forecast_time = parse_time_options(start_time, forecast_time)
-
+    if input_file_path is None:
+        start_time, forecast_time = parse_time_options(start_time, forecast_time)
+        input_file_path = find_local_file(data_type, start_time=start_time, forecast_time=forecast_time)
+    if input_file_path is None:
+        raise typer.BadParameter("Input file was not found")
+    lon0, lon1, dx, lat0, lat1, dy = parse_grid(longitude, latitude)
     make_grib2_ne_by_dask_v2(
-        start_time=start_time,
-        forecast_time=forecast_time,
-        output_file_path=output_file_path,
-        engine=engine,
-        batch_size=batch_size,
+        input_file_path=input_file_path, output_file_path=output_file_path,
+        start_longitude=lon0, end_longitude=lon1, longitude_step=dx,
+        start_latitude=lat0, end_latitude=lat1, latitude_step=dy,
+        engine=engine, batch_size=batch_size, n_workers=n_workers,
     )
 
 

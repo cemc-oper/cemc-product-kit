@@ -1,5 +1,11 @@
 from typing import Union, Tuple, Dict, List, Callable
 import os
+from contextlib import contextmanager, ExitStack
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from functools import wraps
+
+from cemc_product_kit.errors import ProductQueryError as QueryError, ProductSourceError as SourceError
 
 import eccodes
 import xarray as xr
@@ -91,11 +97,13 @@ def cal_run_time(func) -> Callable:
     -------
     Callable
     """
+    @wraps(func)
     def wrapper(*args, **kwargs):
         start_time = pd.Timestamp.now()
-        func(*args, **kwargs)
+        result = func(*args, **kwargs)
         end_time = pd.Timestamp.now()
         print("[cal_run_time] function run time:", end_time - start_time)
+        return result
     return wrapper
 
 
@@ -174,7 +182,45 @@ def get_message_count(file_path) -> int:
     -------
     int
     """
-    with open(file_path, "rb") as f:
-        total_count = eccodes.codes_count_in_file(f)
-        logger.info(f"total count: {total_count}")
+    try:
+        with open(file_path, "rb") as f:
+            total_count = eccodes.codes_count_in_file(f)
+            if total_count == 0 and f.seek(0, 2):
+                raise SourceError("decode_failed", "/source", "Nonempty input contains no GRIB messages", {"source": str(file_path)})
+    except FileNotFoundError as exc:
+        raise SourceError("resource_not_found", "/source", str(exc), {"source": str(file_path)}) from exc
+    except PermissionError as exc:
+        raise SourceError("permission_denied", "/source", str(exc), {"source": str(file_path)}) from exc
+    except OSError as exc:
+        raise SourceError("io_error", "/source", str(exc), {"source": str(file_path)}) from exc
+    except eccodes.CodesInternalError as exc:
+        raise SourceError("decode_failed", "/source", str(exc), {"source": str(file_path)}) from exc
+    if total_count == 0:
+        raise QueryError("no_match", "/source", "Input contains no GRIB messages", {"source": str(file_path)})
     return total_count
+
+
+@contextmanager
+def atomic_outputs(file_paths):
+    """Stage every product before publication; processing failures preserve destinations.
+
+    Each final rename is atomic. Multiple destinations are not a filesystem transaction.
+    """
+    paths = [Path(p) for p in file_paths]
+    if not paths or len({p.resolve() for p in paths}) != len(paths):
+        raise QueryError("invalid_config", "/outputs", "Output paths must be nonempty and distinct")
+    staged = []
+    try:
+        with ExitStack() as stack:
+            files = []
+            for path in paths:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                file = stack.enter_context(NamedTemporaryFile(mode="wb", prefix="." + path.name + ".", suffix=".tmp", dir=path.parent, delete=False))
+                staged.append(Path(file.name))
+                files.append(file)
+            yield files
+        for temporary, path in zip(staged, paths):
+            temporary.replace(path)
+    finally:
+        for temporary in staged:
+            temporary.unlink(missing_ok=True)

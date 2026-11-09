@@ -1,4 +1,5 @@
 from pathlib import Path
+from cemc_product_kit.utils import atomic_outputs
 from typing import Union
 
 from tqdm.auto import tqdm
@@ -14,12 +15,16 @@ logger = get_logger()
 @cal_run_time
 def make_grib2_nsmc_by_serial(
         input_file_path: Union[Path, str],
-        output_file_path: Union[Path, str]
+        output_file_path: Union[Path, str],
+        parameters=None,
 ):
     logger.info("program begin")
-    parameters = get_parameters()
+    parameters = get_parameters() if parameters is None else parameters
+    if not parameters:
+        raise ValueError("Product parameter list must be nonempty")
 
-    with open(output_file_path, "wb") as f:
+    with atomic_outputs([output_file_path]) as files:
+        f = files[0]
         for p in tqdm(parameters):
             b = get_message_bytes(input_file_path, p)
             f.write(b)

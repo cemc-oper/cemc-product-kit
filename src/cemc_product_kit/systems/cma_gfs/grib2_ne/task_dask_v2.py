@@ -7,10 +7,11 @@
 """
 
 from pathlib import Path
+from contextlib import closing
+from cemc_product_kit.utils import atomic_outputs
 from typing import Union, Optional
 
 import dask
-import numpy as np
 
 from cemc_product_kit.logging import get_logger
 from cemc_product_kit.utils import cal_run_time, get_message_count, create_dask_client
@@ -32,48 +33,49 @@ def make_grib2_ne_by_dask_v2(
         latitude_step: Optional[Union[float, int]],
         engine: str = "local",
         batch_size: int = 32,
+        n_workers: int | None = None,
 ):
+    if batch_size < 1:
+        raise ValueError("batch_size must be positive")
     logger.info(f"create dask client with engine {engine}...")
     if engine == "local":
         client_kwargs = dict(threads_per_worker=1)
+        if n_workers is not None:
+            client_kwargs["n_workers"] = n_workers
     else:
         client_kwargs = dict()
-    client = create_dask_client(engine, client_kwargs=client_kwargs)
-    logger.info("create dask client with engine {engine}...done")
-    logger.info(f"client: {client}")
+    with closing(create_dask_client(engine, client_kwargs=client_kwargs)) as client:
+        logger.info("create dask client with engine {engine}...done")
+        logger.info(f"client: {client}")
 
-    logger.info("count...")
-    total_count = get_message_count(input_file_path)
-    logger.info("count..done")
+        logger.info("count...")
+        total_count = get_message_count(input_file_path)
+        logger.info("count..done")
 
-    def get_object(x):
-        return x
+        def get_object(x):
+            return x
 
-    with open(output_file_path, "wb") as f:
-        for batch in np.array_split(np.arange(1, total_count+1), np.ceil(total_count/batch_size)):
-            bytes_lazy = []
-            for i in batch:
-                fut = dask.delayed(get_message_bytes)(
-                    input_file_path,
-                    start_longitude, end_longitude, longitude_step,
-                    start_latitude, end_latitude, latitude_step,
-                    i
-                )
-                bytes_lazy.append(fut)
-            b = dask.delayed(get_object)(bytes_lazy)
-            b_future = b.persist()
-            bytes_result = b_future.compute()
-            del b_future
+        with atomic_outputs([output_file_path]) as files:
+            f = files[0]
+            for start in range(1, total_count + 1, batch_size):
+                batch = range(start, min(start + batch_size, total_count + 1))
+                bytes_lazy = []
+                for i in batch:
+                    fut = dask.delayed(get_message_bytes)(
+                        input_file_path,
+                        start_longitude, end_longitude, longitude_step,
+                        start_latitude, end_latitude, latitude_step,
+                        i
+                    )
+                    bytes_lazy.append(fut)
+                b = dask.delayed(get_object)(bytes_lazy)
+                b_future = b.persist()
+                bytes_result = b_future.compute()
+                del b_future
 
-            for i, b in enumerate(bytes_result):
-                logger.info(f"writing message...{i + batch[0]}/{total_count}")
-                f.write(b)
-                del b
+                for i, b in enumerate(bytes_result):
+                    logger.info(f"writing message...{i + batch[0]}/{total_count}")
+                    f.write(b)
+                    del b
 
-    logger.info("shutdown client...")
-    client.shutdown()
-    logger.info("shutdown client...done")
-    logger.info("close client...")
-    client.close()
-    logger.info("close client...done")
-    logger.info("task is finished")
+        logger.info("task is finished")

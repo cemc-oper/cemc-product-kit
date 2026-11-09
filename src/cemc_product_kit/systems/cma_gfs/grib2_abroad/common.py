@@ -1,22 +1,20 @@
-from typing import List, Optional, Union, Dict
+from typing import List, Union, Dict
 from pathlib import Path
 
-import eccodes
 import numpy as np
 
-from reki.format.grib.eccodes import load_message_from_file
-from reki.format.grib.common import MISSING_VALUE
-from reki.format.grib.eccodes.operator import interpolate_grid
+from cemc_product_kit.grib import profile_message_bytes
+
 
 
 VAR_GROUP_1 = [
-    {"parameter": "HGT"},
-    {"parameter": "TMP"},
-    {"parameter": "UGRD"},
-    {"parameter": "VGRD"},
-    {"parameter": "DZDT"},
-    {"parameter": "SPFH"},
-    {"parameter": "RH"},
+    {"parameter": {"discipline": 0, "parameterCategory": 3, "parameterNumber": 5}},
+    {"parameter": {"discipline": 0, "parameterCategory": 0, "parameterNumber": 0}},
+    {"parameter": {"discipline": 0, "parameterCategory": 2, "parameterNumber": 2}},
+    {"parameter": {"discipline": 0, "parameterCategory": 2, "parameterNumber": 3}},
+    {"parameter": {"discipline": 0, "parameterCategory": 2, "parameterNumber": 9}},
+    {"parameter": {"discipline": 0, "parameterCategory": 1, "parameterNumber": 0}},
+    {"parameter": {"discipline": 0, "parameterCategory": 1, "parameterNumber": 1}},
 ]
 
 LEVEL_GROUP_1 = [
@@ -24,8 +22,8 @@ LEVEL_GROUP_1 = [
 ]
 
 VAR_GROUP_2 = [
-    {"parameter": "RELV"},
-    {"parameter": "RELD"},
+    {"parameter": {"discipline": 0, "parameterCategory": 2, "parameterNumber": 12}},
+    {"parameter": {"discipline": 0, "parameterCategory": 2, "parameterNumber": 13}},
 ]
 
 LEVEL_GROUP_2 = [
@@ -37,8 +35,8 @@ VAR_GROUP_3 = [
     {"parameter": {"discipline": 0, "parameterCategory": 2, "parameterNumber": 224}},
     {"parameter": {"discipline": 0, "parameterCategory": 1, "parameterNumber": 224}},
     {"parameter": {"discipline": 0, "parameterCategory": 1, "parameterNumber": 225}},
-    {"parameter": "DEPR"},
-    {"parameter": "EPOT"},
+    {"parameter": {"discipline": 0, "parameterCategory": 0, "parameterNumber": 7}},
+    {"parameter": {"discipline": 0, "parameterCategory": 0, "parameterNumber": 3}},
 ]
 
 LEVEL_GROUP_3 = [
@@ -46,14 +44,14 @@ LEVEL_GROUP_3 = [
 ]
 
 VAR_GROUP_4 = [
-    {"input": {"parameter": "10u"}},
-    {"input": {"parameter": "10v"}},
-    {"input": {"parameter": "2t"}},
-    {"input": {"parameter": "2r"}},
-    {"input": {"parameter": "PRMSL"}},
-    {"input": {"parameter": "PRES", "level_type": "surface"}},
-    {"input": {"parameter": "APCP", "level_type": "surface"}},
-    {"input": {"parameter": "KX"}},
+    {"input": {"parameter": {"discipline": 0, "parameterCategory": 2, "parameterNumber": 2, "typeOfLevel": "heightAboveGround", "level": 10}}},
+    {"input": {"parameter": {"discipline": 0, "parameterCategory": 2, "parameterNumber": 3, "typeOfLevel": "heightAboveGround", "level": 10}}},
+    {"input": {"parameter": {"discipline": 0, "parameterCategory": 0, "parameterNumber": 0, "typeOfLevel": "heightAboveGround", "level": 2}}},
+    {"input": {"parameter": {"discipline": 0, "parameterCategory": 1, "parameterNumber": 1, "typeOfLevel": "heightAboveGround", "level": 2}}},
+    {"input": {"parameter": {"discipline": 0, "parameterCategory": 3, "parameterNumber": 1}}},
+    {"input": {"parameter": {"discipline": 0, "parameterCategory": 3, "parameterNumber": 0}, "level_type": "surface"}},
+    {"input": {"parameter": {"discipline": 0, "parameterCategory": 1, "parameterNumber": 8}, "level_type": "surface"}},
+    {"input": {"parameter": {"discipline": 0, "parameterCategory": 7, "parameterNumber": 2}}},
 ]
 
 
@@ -65,7 +63,7 @@ def get_parameters() -> List[Dict]:
                 "input": {
                     **variable,
                     "level": level,
-                    "level_type": "pl"
+                    "level_type": {"typeOfFirstFixedSurface:int": 100}
                 }
             }
             parameters.append(param)
@@ -76,7 +74,7 @@ def get_parameters() -> List[Dict]:
                 "input": {
                     **variable,
                     "level": level,
-                    "level_type": "pl"
+                    "level_type": {"typeOfFirstFixedSurface:int": 100}
                 }
             }
             parameters.append(param)
@@ -87,7 +85,7 @@ def get_parameters() -> List[Dict]:
                 "input": {
                     **variable,
                     "level": level,
-                    "level_type": "pl"
+                    "level_type": {"typeOfFirstFixedSurface:int": 100}
                 }
             }
             parameters.append(param)
@@ -97,23 +95,9 @@ def get_parameters() -> List[Dict]:
     return parameters
 
 
-def get_message_bytes(file_path: Union[Path, str], record: Dict) -> Optional[bytes]:
-    input_record = record["input"]
-    m = load_message_from_file(file_path, **input_record)
-    if m is None:
-        print(f"record is not found: {record}")
-        return None
-
-    missing_value = MISSING_VALUE
-
-    m = interpolate_grid(
-        m,
+def get_message_bytes(file_path: Union[Path, str], record: Dict) -> bytes:
+    return profile_message_bytes(
+        file_path, record,
         latitude=np.arange(90, -90 - 1, -1),
         longitude=np.arange(0, 360, 1),
-        bounds_error=False,
-        fill_value=missing_value,
     )
-
-    message_bytes = eccodes.codes_get_message(m)
-    eccodes.codes_release(m)
-    return message_bytes

@@ -9,6 +9,8 @@
 耗时：1 分钟 (登录节点测试)
 """
 from pathlib import Path
+from contextlib import closing
+from cemc_product_kit.utils import atomic_outputs
 from typing import Union, Optional
 
 from cemc_product_kit.logging import get_logger
@@ -39,44 +41,39 @@ def make_grib2_ne_by_dask_v1(
             client_kwargs["n_workers"] = n_workers
     else:
         client_kwargs = dict()
-    client = create_dask_client(engine, client_kwargs=client_kwargs)
-    logger.info("create dask client with engine {engine}...done")
-    logger.info(f"client: {client}")
+    with closing(create_dask_client(engine, client_kwargs=client_kwargs)) as client:
+        logger.info("create dask client with engine {engine}...done")
+        logger.info(f"client: {client}")
 
 
-    logger.info("count...")
-    total_count = get_message_count(input_file_path)
-    logger.info("count..done")
+        logger.info("count...")
+        total_count = get_message_count(input_file_path)
+        logger.info("count..done")
 
-    # 一次性分发任务，Future 按顺序保存到列表中
-    logger.info("submit jobs...")
-    bytes_futures = []
-    for i in range(1, total_count+1):
-        f = client.submit(
-            get_message_bytes,
-            input_file_path,
-            start_longitude, end_longitude, longitude_step,
-            start_latitude, end_latitude, latitude_step,
-            i
-        )
-        bytes_futures.append(f)
-    logger.info("submit jobs...done")
+        # 一次性分发任务，Future 按顺序保存到列表中
+        logger.info("submit jobs...")
+        bytes_futures = []
+        for i in range(1, total_count+1):
+            f = client.submit(
+                get_message_bytes,
+                input_file_path,
+                start_longitude, end_longitude, longitude_step,
+                start_latitude, end_latitude, latitude_step,
+                i
+            )
+            bytes_futures.append(f)
+        logger.info("submit jobs...done")
 
-    # 依次读取 Future 返回值，写入到文件中
-    logger.info("receive results and write to file...")
-    with open(output_file_path, "wb") as f:
-        for i, fut in enumerate(bytes_futures):
-            message_bytes = client.gather(fut)
-            del fut
-            logger.info(f"writing message...{i + 1}/{total_count}")
-            f.write(message_bytes)
-            del message_bytes
-    logger.info("receive results and write to file...done")
+        # 依次读取 Future 返回值，写入到文件中
+        logger.info("receive results and write to file...")
+        with atomic_outputs([output_file_path]) as files:
+            f = files[0]
+            for i, fut in enumerate(bytes_futures):
+                message_bytes = client.gather(fut)
+                del fut
+                logger.info(f"writing message...{i + 1}/{total_count}")
+                f.write(message_bytes)
+                del message_bytes
+        logger.info("receive results and write to file...done")
 
-    logger.info("shutdown client...")
-    client.shutdown()
-    logger.info("shutdown client...done")
-    logger.info("close client...")
-    client.close()
-    logger.info("close client...done")
-    logger.info("task is finished")
+        logger.info("task is finished")

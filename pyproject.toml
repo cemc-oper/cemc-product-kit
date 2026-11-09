@@ -9,7 +9,7 @@ authors = [
 ]
 description = "NWP production kit for CEMC/CMA"
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.11"
 keywords = ["cemc", "data"]
 license = {text = "Apache-2.0"}
 classifiers = [
@@ -29,13 +29,18 @@ dependencies = [
     "pandas",
     "xarray",
     "eccodes",
-    "dask",
+    "dask[distributed]",
+    "reki>=2026.9.1.dev101",
     "click",
     "tqdm",
     "loguru",
     "typer",
 ]
 dynamic = ["version"]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+mpi = ["dask-mpi"]
 
 [project.urls]
 Homepage = "https://github.com/cemc-oper/cemc-product-kit"

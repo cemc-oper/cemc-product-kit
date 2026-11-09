@@ -4,8 +4,8 @@
 5 - 6 分钟
 """
 from pathlib import Path
+from cemc_product_kit.utils import atomic_outputs
 from typing import Union, Optional
-from contextlib import ExitStack
 
 from tqdm.auto import tqdm
 
@@ -33,8 +33,7 @@ def split_grib2_by_serial(
     file_paths = [Path(output_path, get_output_file_name(area)) for area in config.areas]
 
     logger.info("process...")
-    with ExitStack() as stack:
-        files = [stack.enter_context(open(file_path, "wb")) for file_path in file_paths]
+    with atomic_outputs(file_paths) as files:
         for i in tqdm(range(1, total_count+1)):
             message_bytes_list = get_message_bytes_list(
                 input_file_path,

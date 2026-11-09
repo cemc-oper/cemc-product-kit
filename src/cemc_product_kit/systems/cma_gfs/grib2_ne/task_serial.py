@@ -4,6 +4,7 @@
 5 - 6 分钟
 """
 from pathlib import Path
+from cemc_product_kit.utils import atomic_outputs
 from typing import Union, Optional
 
 from tqdm.auto import tqdm
@@ -33,7 +34,8 @@ def make_grib2_ne_by_serial(
     logger.info("count..done")
 
     logger.info("process...")
-    with open(output_file_path, "wb") as f:
+    with atomic_outputs([output_file_path]) as files:
+        f = files[0]
         for i in tqdm(range(1, total_count+1)):
             message_bytes = get_message_bytes(
                 input_file_path,
