@@ -57,6 +57,15 @@ def test_count_takes_precedence_and_bytes_outlive_handle(grib_file):
     assert decode(raw)[2]['parameterNumber'] == 2
 
 
+def test_owned_message_preserves_exact_bytes_in_physical_order(grib_file):
+    records = []
+    for count in (1, 2):
+        with grib.owned_message(grib_file, count=count) as message:
+            records.append(ec.codes_get_message(message))
+    assert b''.join(records) == grib_file.read_bytes()
+    assert [decode(raw)[2]['parameterNumber'] for raw in records] == [0, 2]
+
+
 @pytest.mark.parametrize('bounds', [(100, 110, None, 0, 4, None), (0, 4, None, 0, 0, None), (0, 4, 1, 0, 4, None), (0, 4, -1, 0, 4, 1)])
 def test_transform_failure_releases_owned_handle(grib_file, monkeypatch, bounds):
     release = ec.codes_release
